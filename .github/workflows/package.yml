@@ -171,6 +171,31 @@ jobs:
           if [ -n "$INPUT_DATA_GIB" ]; then
             args+=(--data-gib "$INPUT_DATA_GIB")
           fi
+          # The tablet is already repartitioned with the official dual_sys tool:
+          # userdata LBA 3094592..29494015, unixnu LBA 29494016..128584447 (378 GiB).
+          # Seed [userdata].last_lba with the actual post-split unixnu end so the
+          # tool's 1 MiB alignment computes the real unixnu geometry (no tail gap).
+          python3 - <<'PY'
+          import re, pathlib
+          p = pathlib.Path('device/board.toml')
+          lines = p.read_text().splitlines(keepends=True)
+          section = None
+          changed = 0
+          for i, raw in enumerate(lines):
+              body = raw.rstrip('\r\n')
+              stripped = body.strip()
+              if stripped.startswith('[') and stripped.endswith(']'):
+                  section = stripped[1:-1].strip().strip('"')
+                  continue
+              if section == 'userdata':
+                  m = re.match(r'^(\s*)"?last_lba"?\s*=\s*\d+(.*)$', body)
+                  if m:
+                      lines[i] = m.group(1) + '"last_lba" = 128584447' + m.group(2) + ('\n' if raw.endswith('\n') else '')
+                      changed += 1
+          if changed != 1:
+              raise SystemExit(f'expected one [userdata] last_lba, changed {changed}')
+          p.write_text(''.join(lines))
+          PY
           python3 tools/patch_unixnu_sheng.py "${args[@]}"
 
       - name: select Xcode
