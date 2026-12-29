@@ -1,0 +1,77 @@
+name: build-unixnu-root
+
+on:
+  workflow_dispatch:
+    inputs:
+      partition_gib:
+        description: "unixnu GPT partition size in GiB (integer, must match the partition created on the tablet)"
+        required: true
+        default: "378"
+        type: string
+      ipsw_url:
+        description: "Apple macOS 27.3 IPSW URL"
+        required: true
+        default: "https://updates.cdn-apple.com/2026FallSeed/53df7654-4865-4259-8dae-30177b76f104/UniversalMac_27.3_26C5035r_Restore.ipsw"
+        type: string
+
+jobs:
+  root-image:
+    runs-on: macos-26
+    timeout-minutes: 360
+    steps:
+      - name: Check out DualBooter tools
+        uses: actions/checkout@v4
+
+      - name: Check out UniXNU-sheng device port (main)
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU-sheng
+          ref: main
+          path: build/UniXNU-sheng
+          fetch-depth: 1
+
+      - name: Check out pinned UniXNU core
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: 45d3308c932cc32ee3b604900ed4e347a4ba59d1
+          path: build/UniXNU
+          fetch-depth: 1
+
+      - name: Install ipsw CLI
+        run: brew install blacktop/tap/ipsw
+
+      - name: Build verified full-partition root image
+        env:
+          PARTITION_GIB: ${{ inputs.partition_gib }}
+          IPSW_URL: ${{ inputs.ipsw_url }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$PARTITION_GIB" =~ ^[0-9]+$ ]] || [ "$PARTITION_GIB" -lt 64 ]; then
+            echo "::error::partition_gib must be an integer >= 64"
+            exit 1
+          fi
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          python3 tools/make_unixnu_root.py \
+            --unixnu "$GITHUB_WORKSPACE/build/UniXNU" \
+            --device "$GITHUB_WORKSPACE/build/UniXNU-sheng" \
+            --os macos-27 \
+            --ipsw "$IPSW_URL" \
+            --partition-gib "$PARTITION_GIB" \
+            --output "$GITHUB_WORKSPACE/out/unixnu-root.img"
+          ls -lh "$GITHUB_WORKSPACE/out/unixnu-root.img"
+
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          shasum -a 256 out/unixnu-root.img | tee out/unixnu-root.img.sha256
+
+      - name: Upload root image
+        uses: actions/upload-artifact@v4
+        with:
+          name: unixnu-root-378g
+          path: |
+            out/unixnu-root.img
+            out/unixnu-root.img.sha256
+          retention-days: 7
+          if-no-files-found: error
