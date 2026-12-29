@@ -198,6 +198,23 @@ jobs:
           PY
           python3 tools/patch_unixnu_sheng.py "${args[@]}"
 
+      - name: Extend macOS first-boot menu timeout to 15 seconds
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('device/board.toml')
+          text = p.read_text()
+          marker = '["os_overrides"."macos-27.3-26C5035r"."payload"]'
+          head, sep, tail = text.partition(marker)
+          if not sep:
+              raise SystemExit('macOS payload override section not found')
+          new_tail, n = re.subn(r'(?m)^"timeout" = 1$', '"timeout" = 15', tail, count=1)
+          if n != 1:
+              raise SystemExit(f'expected one macOS payload timeout=1 after marker, replaced {n}')
+          p.write_text(head + sep + new_tail)
+          print('Patched macOS payload menu timeout to 15 seconds')
+          PY
+
       - name: select Xcode
         run: |
           XCODE_DEV=""
